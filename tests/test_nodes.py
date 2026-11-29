@@ -1209,7 +1209,8 @@ def test_write_waveform_aac_roundtrip(tmp_path, channels, sample_rate):
     import av
 
     nodes = _load_nodes()
-    t = torch.linspace(-0.5, 0.5, steps=sample_rate // 4)
+    # One second spans several 16384-sample encode chunks.
+    t = torch.linspace(-0.5, 0.5, steps=sample_rate)
     waveform = torch.stack([t * (1 if c % 2 == 0 else -1) for c in range(channels)]).unsqueeze(0)
     m4a_path = tmp_path / f"out_{channels}_{sample_rate}.m4a"
 
@@ -1220,5 +1221,12 @@ def test_write_waveform_aac_roundtrip(tmp_path, channels, sample_rate):
         stream = container.streams.audio[0]
         assert stream.codec_context.name == "aac"
         assert stream.channels == channels
-        decoded_samples = sum(frame.samples for frame in container.decode(audio=0))
-        assert decoded_samples > 0
+        frames = list(container.decode(audio=0))
+        decoded_samples = sum(frame.samples for frame in frames)
+        assert frames[0].pts == 0
+        if sample_rate in nodes._AAC_SAMPLE_RATES:
+            # Encoder priming must be trimmed: exactly the source length, no
+            # leading silence that would shift audio against video.
+            assert decoded_samples == sample_rate
+        else:
+            assert decoded_samples > 0

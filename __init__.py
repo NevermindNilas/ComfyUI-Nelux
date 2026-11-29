@@ -37,6 +37,7 @@ to use that instead, or set NELUX_NO_AUTO_DOWNLOAD=1 to disable the fetch.
 from __future__ import annotations
 
 import ctypes
+import fractions
 import logging
 import os
 import tempfile
@@ -903,6 +904,10 @@ def _write_waveform_aac(audio: dict, m4a_path: str, bit_rate: int = 192000) -> b
             chunk = samples[:, offset:offset + chunk_samples]
             frame = av.AudioFrame.from_ndarray(chunk, format="fltp", layout=layout)
             frame.sample_rate = sample_rate
+            # Without a pts the AAC encoder cannot mark its 1024-sample priming
+            # delay, so no edit list is written and the audio plays ~23 ms late.
+            frame.pts = offset
+            frame.time_base = fractions.Fraction(1, sample_rate)
             for resampled in resampler.resample(frame):
                 for packet in stream.encode(resampled):
                     container.mux(packet)
